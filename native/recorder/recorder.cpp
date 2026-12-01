@@ -698,6 +698,15 @@ static void teardown()
 	rec.applied.clear();
 }
 
+/** libobs's sound: 48 kHz stereo (opening it starts its audio thread) */
+static bool open_audio()
+{
+	obs_audio_info oai = {};
+	oai.samples_per_sec = 48000;
+	oai.speakers = SPEAKERS_STEREO;
+	return obs_reset_audio(&oai);
+}
+
 static bool reset_video(uint32_t base_w, uint32_t base_h, uint32_t out_w, uint32_t out_h, uint32_t fps)
 {
 	obs_video_info ovi = {};
@@ -727,6 +736,48 @@ static bool reset_video(uint32_t base_w, uint32_t base_h, uint32_t out_w, uint32
 	return true;
 }
 
+/** The audio thread held still (hold_audio_thread): it says when it's held, and waits to be let go */
+struct AudioHold {
+	HANDLE held = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+	HANDLE go = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+	~AudioHold()
+	{
+		CloseHandle(held);
+		CloseHandle(go);
+	}
+};
+
+/** An audio task: runs on the audio thread, at the end of its tick, after it's done with the canvases */
+static void hold_audio_thread(void *param)
+{
+	auto *hold = static_cast<std::shared_ptr<AudioHold> *>(param);
+	SetEvent((*hold)->held);
+	// (Never for good: at most 10 s, if the canvas change itself got stuck)
+	WaitForSingleObject((*hold)->go, 10000);
+	delete hold;
+}
+
+/**
+ * A new canvas size or frame rate, with libobs's audio thread held still meanwhile. That thread goes through the
+ * list of canvases every 21 ms (audio_callback in obs-audio.c), and obs_reset_video empties the list's entries and
+ * lets go of its lock before freeing the list: an audio tick waiting on that lock then reads an emptied entry. A
+ * tester's recorder died that way going to rest (2026-11-30: obs.dll+0x457b reading address 0 on the audio thread,
+ * the moment the canvas went to 2 fps). Closing the sound around the change isn't possible: libobs 30.1.2 can't
+ * open it again after closing it (obs_free_audio twice touches a lock it has already wiped). So the audio thread
+ * is given a task that waits until the change is done: it runs after the tick's look at the canvases.
+ */
+static bool change_canvas(uint32_t base_w, uint32_t base_h, uint32_t out_w, uint32_t out_h, uint32_t fps)
+{
+	auto hold = std::make_shared<AudioHold>();
+	obs_queue_task(OBS_TASK_AUDIO, hold_audio_thread, new std::shared_ptr<AudioHold>(hold), false);
+	// A tick is 21 ms; while libobs is still buffering sound a tick ends before its tasks, up to about a second
+	if (WaitForSingleObject(hold->held, 2000) != WAIT_OBJECT_0)
+		blog(LOG_WARNING, "[recorder] the audio thread wasn't held for the canvas change: changing it anyway");
+	bool ok = reset_video(base_w, base_h, out_w, out_h, fps);
+	SetEvent(hold->go);
+	return ok;
+}
+
 /**
  * Build everything from the core's setup: canvas and output size, frame rate, the Game Capture
  * source and audio sources (with their track mixers), the video encoder and its settings, one AAC
@@ -752,7 +803,7 @@ static std::string apply_setup(const std::string &json)
 	obs_data_release(out);
 	std::string error;
 	if (bw != rec.base_w || bh != rec.base_h || ow != rec.out_w || oh != rec.out_h || fps != rec.fps) {
-		if (!reset_video(bw, bh, ow, oh, fps)) {
+		if (!change_canvas(bw, bh, ow, oh, fps)) {
 			obs_data_release(setup);
 			return "The video settings couldn't be applied";
 		}
@@ -1801,10 +1852,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 	}
 	obs_set_ui_task_handler(ui_task_handler);
 
-	obs_audio_info oai = {};
-	oai.samples_per_sec = 48000;
-	oai.speakers = SPEAKERS_STEREO;
-	if (!obs_reset_audio(&oai)) {
+	if (!open_audio()) {
 		blog(LOG_ERROR, "[recorder] obs_reset_audio failed");
 		obs_shutdown();
 		return 1;
