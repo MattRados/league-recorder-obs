@@ -1,4 +1,4 @@
-// Builds League Recorder's native parts with MSVC (Visual Studio's C++ tools, found with vswhere),
+// Builds Eclipse Recorder's native parts with MSVC (Visual Studio's C++ tools, found with vswhere),
 // into resources/obs next to the OBS libraries they use:
 //   native/recorder    -> bin/64bit/league-recorder-obs.exe    the recorder, on OBS's core library (obs.dll)
 //   native/media       -> bin/64bit/league-recorder-media.exe  audio track jobs, on the FFmpeg libraries OBS bundles
@@ -69,10 +69,55 @@ function importLib(dll) {
 
 const cl = 'cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W3 /DUNICODE /D_UNICODE /DNOMINMAX'
 
+/**
+ * The file details and icon Windows shows for an exe (Task Manager lists it by its description; without one, by its
+ * file name). Compiled to a .res that goes on the exe's cl line. The version is fixed, not the app's, so the exe stays
+ * the same from one app version to the next and the engine part isn't downloaded again for nothing. The icon is the
+ * app's (src-tauri/icons), left out where that folder isn't there (the source repo of these parts has no app).
+ */
+function details(exe, description) {
+  const name = exe.replace(/\.exe$/i, '')
+  const quote = (s) => `"${s.replace(/"/g, '""')}"`
+  const icon = join(root, 'src-tauri', 'icons', 'icon.ico')
+  const strings = {
+    CompanyName: 'Eclipse Recorder',
+    FileDescription: description,
+    FileVersion: '1.0.0.0',
+    InternalName: name,
+    OriginalFilename: exe,
+    ProductName: 'Eclipse Recorder',
+    ProductVersion: '1.0.0.0'
+  }
+  writeFileSync(join(work, `${name}.rc`), [
+    ...(existsSync(icon) ? [`1 ICON "${icon.replace(/\\/g, '\\\\')}"`] : []),
+    '1 VERSIONINFO',
+    'FILEVERSION 1,0,0,0',
+    'PRODUCTVERSION 1,0,0,0',
+    'FILEOS 0x40004',
+    'FILETYPE 0x1',
+    'BEGIN',
+    '  BLOCK "StringFileInfo"',
+    '  BEGIN',
+    '    BLOCK "040904B0"',
+    '    BEGIN',
+    ...Object.entries(strings).map(([k, v]) => `      VALUE ${quote(k)}, ${quote(v)}`),
+    '    END',
+    '  END',
+    '  BLOCK "VarFileInfo"',
+    '  BEGIN',
+    '    VALUE "Translation", 0x409, 1200',
+    '  END',
+    'END',
+    ''
+  ].join('\r\n'))
+  msvc([`rc /nologo /fo ${name}.res ${name}.rc`])
+  return `${name}.res`
+}
+
 // The recorder
 if (building('recorder')) {
   msvc([
-    `${cl} /I "${obsSdk}" "${join(root, 'native', 'recorder', 'recorder.cpp')}" ${importLib('obs.dll')} user32.lib shell32.lib ole32.lib mmdevapi.lib advapi32.lib /Fe:league-recorder-obs.exe /link /NOLOGO /SUBSYSTEM:WINDOWS`
+    `${cl} /I "${obsSdk}" "${join(root, 'native', 'recorder', 'recorder.cpp')}" ${details('league-recorder-obs.exe', 'Eclipse Recorder (recorder)')} ${importLib('obs.dll')} user32.lib shell32.lib ole32.lib mmdevapi.lib advapi32.lib /Fe:league-recorder-obs.exe /link /NOLOGO /SUBSYSTEM:WINDOWS`
   ])
   copyFileSync(join(work, 'league-recorder-obs.exe'), join(obsBin, 'league-recorder-obs.exe'))
   console.log('Built', join(obsBin, 'league-recorder-obs.exe'))
@@ -82,7 +127,7 @@ if (building('recorder')) {
 if (building('media')) {
   const ffmpegLibs = ['avformat-60.dll', 'avcodec-60.dll', 'avutil-58.dll', 'swresample-4.dll', 'swscale-7.dll'].map(importLib).join(' ')
   msvc([
-    `${cl} /I "${ffmpegSdk}" "${join(root, 'native', 'media', 'media.cpp')}" ${ffmpegLibs} shell32.lib /Fe:league-recorder-media.exe /link /NOLOGO /SUBSYSTEM:CONSOLE`
+    `${cl} /I "${ffmpegSdk}" "${join(root, 'native', 'media', 'media.cpp')}" ${details('league-recorder-media.exe', 'Eclipse Recorder (video tool)')} ${ffmpegLibs} shell32.lib /Fe:league-recorder-media.exe /link /NOLOGO /SUBSYSTEM:CONSOLE`
   ])
   copyFileSync(join(work, 'league-recorder-media.exe'), join(obsBin, 'league-recorder-media.exe'))
   console.log('Built', join(obsBin, 'league-recorder-media.exe'))
@@ -132,7 +177,7 @@ if (building('win-capture')) {
   writeFileSync(
     join(root, 'resources', 'obs', 'README-OBS.txt'),
     'This folder contains OBS Studio 30.1.2 (https://obsproject.com) with some plugins left out. It is unmodified\r\n' +
-      'except obs-plugins/64bit/win-capture.dll, which League Recorder builds from OBS 30.1.2\'s source with a patch\r\n' +
+      'except obs-plugins/64bit/win-capture.dll, which Eclipse Recorder builds from OBS 30.1.2\'s source with a patch\r\n' +
       '(a crash fix at a game\'s start, and no download of OBS\'s compatibility list), with jansson 2.14 built in\r\n' +
       '(MIT licence: see LICENSE-jansson.txt). The patch and how it is built: https://github.com/MattRados/league-recorder-obs\r\n' +
       'OBS Studio is licensed under the GNU General Public License v2: see LICENSE-GPLv2.txt.\r\n' +

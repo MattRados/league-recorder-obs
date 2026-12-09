@@ -1287,14 +1287,14 @@ static bool trusted_client(HANDLE pipe, std::string &why)
 	ULONGLONG started = 0, parent_started = 0;
 	std::wstring image = image_of(pid, &started);
 	if (_wcsicmp(image.c_str(), (install_dir + L"\\core\\league-recorder-core.exe").c_str()) != 0) {
-		why = "pid " + std::to_string(pid) + " is " + (image.empty() ? std::string("a program that can't be read") : utf8(image)) + ", not League Recorder's core";
+		why = "pid " + std::to_string(pid) + " is " + (image.empty() ? std::string("a program that can't be read") : utf8(image)) + ", not Eclipse Recorder's core";
 		return false;
 	}
 	DWORD parent = parent_of(pid);
 	std::wstring parent_image = parent ? image_of(parent, &parent_started) : L"";
 	// (A parent that started after its child is another program that got the old one's number)
 	if (_wcsicmp(parent_image.c_str(), (install_dir + L"\\League Recorder.exe").c_str()) != 0 || parent_started > started) {
-		why = "League Recorder's core (pid " + std::to_string(pid) + "), but not started by League Recorder's window (its parent: " +
+		why = "Eclipse Recorder's core (pid " + std::to_string(pid) + "), but not started by Eclipse Recorder's window (its parent: " +
 		      (parent_image.empty() ? std::string("gone or unreadable") : utf8(parent_image)) + ")";
 		return false;
 	}
@@ -1307,7 +1307,7 @@ static void serve(std::wstring name)
 	wchar_t forced[4] = L"";
 	bool check = running_elevated || (GetEnvironmentVariableW(L"LR_RECORDER_CHECK_CLIENTS", forced, 4) && forced[0] == L'1');
 	if (check)
-		blog(LOG_INFO, "[recorder] taking commands only from League Recorder's core in %s", utf8(install_dir).c_str());
+		blog(LOG_INFO, "[recorder] taking commands only from Eclipse Recorder's core in %s", utf8(install_dir).c_str());
 	while (!exiting) {
 		HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
 					       PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1,
@@ -1423,7 +1423,7 @@ static std::string league_access()
 	CloseHandle(limited);
 	text += "; with limited rights it opens, " + rights;
 	if (error == ERROR_ACCESS_DENIED)
-		text += ". That's how League running with more rights than League Recorder looks (League or the Riot Client run as administrator)";
+		text += ". That's how League running with more rights than Eclipse Recorder looks (League or the Riot Client run as administrator)";
 	return text;
 }
 
